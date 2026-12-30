@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The browser itself blocks every connection to other sites. Without this, MediaPipe reports usage statistics to Google. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
+<title>MUKA</title>
+<meta name="description" content="Reads the expression on every face at once, live or in a video. Everything stays on your device.">
+<meta name="theme-color" content="#0b0b10">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23ffd60a'/><path d='M8 13V8h5M24 13V8h-5M9 19c2 5 12 5 14 0' fill='none' stroke='%230b0b10' stroke-width='3.4'/></svg>">
+<link rel="preload" href="vendor/font/archivo-expanded.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny/mediabunny.min.mjs" } }</script>
+</head>
+<body>
+<video id="camera" class="source" playsinline muted></video>
+<video id="film" class="source" playsinline preload="auto"></video>
+<canvas id="hero" aria-hidden="true"></canvas>
+
+<main id="intro">
+  <h1>MUKA</h1>
+  <p class="lead">Every face, every feeling, all at once.</p>
+  <div class="choices">
+    <button id="open-camera" class="primary"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM14 11l7-4v10l-7-4"/></svg><span>Open camera</span></button>
+    <button id="open-video" class="second"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 15v5h16v-5"/></svg><span>Upload video</span></button>
+  </div>
+  <input id="file" type="file" accept="video/*,.mp4,.mov,.m4v,.webm" hidden>
+  <p id="problem" role="alert"></p>
+  <p class="note">Your camera and videos are processed on this device and never sent anywhere.
+    The first start downloads about 18 MB.<span class="drop-tip"> You can also drop a video on this page.</span></p>
+</main>
+
+<canvas id="stage" hidden></canvas>
+<p id="clock" role="timer" hidden></p>
+<p id="hint" hidden></p>
+
+<nav id="live-dock" class="dock" aria-label="Camera controls" hidden>
+  <button class="home"><svg viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg><span>Back</span></button>
+  <button class="calibrate"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M8.5 14.5h7M9 9.5v.2M15 9.5v.2"/></svg><span>Calibrate</span></button>
+  <button id="record" aria-pressed="false"><i></i><span>Record</span></button>
+  <button id="flip" hidden><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4.5L20 9M20 4v5h-5M20 13a8 8 0 0 1-14 4.5L4 15M4 20v-5h5"/></svg><span>Switch</span></button>
+  <button class="open-settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></button>
+</nav>
+
+<div id="film-dock" hidden>
+  <div class="scrub">
+    <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path class="on-paused" d="M7 4l13 8-13 8z"/><path class="on-playing" d="M7 4h4v16H7zM14 4h4v16h-4z"/></svg></button>
+    <input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Position in the video">
+    <output id="time">0:00 / 0:00</output>
+  </div>
+  <nav class="dock" aria-label="Video controls">
+    <button class="home"><svg viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></svg><span>Back</span></button>
+    <button class="calibrate"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M8.5 14.5h7M9 9.5v.2M15 9.5v.2"/></svg><span>Calibrate</span></button>
+    <button class="open-settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></button>
+    <button id="export" class="primary">Export</button>
+  </nav>
+</div>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog">
+    <h2 id="settings-title">Settings</h2>
+    <label class="row">Box <input type="checkbox" id="show-box"></label>
+    <label class="row">Face mesh <input type="checkbox" id="show-mesh"></label>
+    <label class="row">Expression label <input type="checkbox" id="show-label"></label>
+    <label class="row">Stats (fps, face count) <input type="checkbox" id="show-stats"></label>
+    <label class="row">Most faces at once <select id="max-faces"></select></label>
+    <label class="row" id="mic-row"><span>Record microphone sound<small id="mic-problem" role="alert"></small></span> <input type="checkbox" id="mic"></label>
+    <div class="row"><span id="calibration-state">No face calibrated</span> <button type="button" id="clear-calibration" class="plain small">Clear</button></div>
+    <p class="note">These settings also apply to recordings and exports. <span id="engine-note"></span></p>
+    <button class="primary wide">Done</button>
+  </form>
+</dialog>
+
+<dialog id="exporter" aria-labelledby="export-title">
+  <section id="export-plan">
+    <h2 id="export-title">Export video</h2>
+    <p id="export-facts"></p>
+    <ul id="export-warnings"></ul>
+    <p class="note">Keep this page open and in front until it is done.</p>
+    <div class="actions"><button id="export-start" class="primary">Start export</button><button id="export-close" class="plain">Not now</button></div>
+  </section>
+  <section id="export-work" hidden>
+    <div id="export-view"></div>
+    <p class="big"><output id="export-percent">0%</output><span id="export-left"></span></p>
+    <progress id="export-bar" max="1" value="0" aria-label="Export progress"></progress>
+    <p class="note">Keep this page open and in front. The screen stays on while MUKA works.</p>
+    <button id="export-cancel" class="plain wide">Cancel</button>
+  </section>
+</dialog>
+
+<dialog id="result" aria-labelledby="result-title">
+  <h2 id="result-title">Your video</h2>
+  <video id="result-video" controls playsinline></video>
+  <p id="result-note" class="note"></p>
+  <div class="actions">
+    <a id="save" class="primary">Save</a>
+    <button id="share" class="plain">Share</button>
+    <button id="discard" class="plain">Discard</button>
+  </div>
+</dialog>
+
+<div id="drop" hidden><p>Drop the video here</p></div>
+<p id="toast" role="status"></p>
+<noscript>MUKA needs JavaScript.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
